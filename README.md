@@ -1,20 +1,44 @@
-# Steam Jaquettes pour Mac
+<p align="center"><img src="docs/icone.png" width="128" alt="Icône de Steam Jaquettes"></p>
 
-**Ajoute tes jeux à Steam et donne-leur de belles images : couverture, arrière-plan, logo et icône.**
+<h1 align="center">Steam Jaquettes pour Mac</h1>
 
-Quand on ajoute soi-même un jeu à Steam, il apparaît sans image, dans une case grise. Steam Jaquettes ajoute les jeux pour toi et va chercher leurs images sur [SteamGridDB](https://www.steamgriddb.com/). C'est la version Mac, écrite en Swift, de [Steam Jaquettes pour Linux](https://github.com/TmzVQS/SteamJaquettes).
+<p align="center"><b>Ajoute tes jeux à Steam et donne-leur de belles images : couverture, arrière-plan, logo et icône.</b></p>
 
-![Steam Jaquettes](docs/apercu.png)
+<p align="center"><a href="https://github.com/TmzVQS/SteamJaquettes-Mac/releases/latest"><b>Télécharger pour Mac</b></a> · macOS 14 ou plus récent, Apple Silicon</p>
 
-*(Jeux et images inventés pour la capture.)*
+![La bibliothèque et les couvertures proposées pour un jeu](docs/couverture.png)
 
-## Ce qu'elle fait
+Quand on ajoute soi-même un jeu à Steam, il apparaît sans image, dans une case grise. Steam Jaquettes ajoute les jeux pour toi et va chercher leurs images sur [SteamGridDB](https://www.steamgriddb.com/). C'est une appli Mac native, écrite en Swift, issue de [Steam Jaquettes pour Linux](https://github.com/TmzVQS/SteamJaquettes).
 
-- **Ajouter des jeux à Steam** : l'appli propose les jeux trouvés sur le Mac, coche ceux que tu veux. Tu peux aussi choisir un dossier de jeux, ou glisser une application dans la fenêtre.
-- **Trouver les images toute seule** : « Compléter les images » prend l'image la mieux notée pour tout ce qui manque, pour un jeu ou pour tous. Une image déjà en place n'est jamais remplacée.
-- **Choisir toi-même** : clique sur une image proposée pour l'utiliser. Si ce n'est pas le bon jeu, cherche un autre nom.
-- **Tes propres images** : glisse un fichier sur l'aperçu, ou prends l'icône du jeu.
-- **Renommer, lancer ou retirer** un jeu : clic droit dans la liste. Le jeu lui-même n'est jamais supprimé du Mac.
+*Les jeux et les images des captures sont inventés.*
+
+## 1. Ajoute tes jeux
+
+L'appli propose les jeux trouvés sur ton Mac : coche ceux que tu veux, corrige leur nom si besoin, et c'est fait. Tu peux aussi choisir un dossier de jeux, ou glisser une application dans la fenêtre.
+
+<p align="center"><img src="docs/ajout.png" width="620" alt="Choisir les jeux à ajouter à Steam"></p>
+
+## 2. Les images arrivent toutes seules
+
+« Compléter les images » prend l'image la mieux notée pour tout ce qui manque, pour un jeu ou pour toute la bibliothèque. Une image déjà en place n'est jamais remplacée. Dans la liste, cinq points montrent d'un coup d'œil ce que chaque jeu a déjà.
+
+| Image | Où Steam la montre |
+|---|---|
+| Couverture | Dans la bibliothèque |
+| Grande couverture | Dans « Jeux récents » |
+| Arrière-plan | En haut de la page du jeu |
+| Logo | Posé sur l'arrière-plan |
+| Icône | Dans la liste des jeux, à gauche |
+
+## 3. Change ce qui ne te plaît pas
+
+Clique sur une image pour l'utiliser : l'aperçu change aussitôt. Si ce n'est pas le bon jeu, cherche un autre nom.
+
+![Choisir un arrière-plan](docs/arriere-plan.png)
+
+![Choisir un logo](docs/logo.png)
+
+Tu peux aussi glisser **tes propres images** sur l'aperçu, ou reprendre l'icône du jeu. Un clic droit dans la liste permet de **lancer, renommer ou retirer** un jeu de Steam ; le jeu lui-même n'est jamais supprimé du Mac.
 
 ## Installation
 
@@ -26,9 +50,15 @@ Il faut macOS 14 ou plus récent et un Mac Apple Silicon (M1 et suivants).
 
 Pour proposer des images, l'appli demande une **clé SteamGridDB**, gratuite : connecte-toi sur [steamgriddb.com](https://www.steamgriddb.com/) avec ton compte Steam, puis crée-la dans [Préférences, onglet API](https://www.steamgriddb.com/profile/preferences/api).
 
-## Et si Steam est ouvert ?
+## Questions
+
+### Et si Steam est ouvert ?
 
 Steam ne lit sa liste de jeux et ses images qu'au démarrage, et réécrit la liste tant qu'il est ouvert. Tes changements attendent donc sa fermeture, et un bandeau propose **« Redémarrer Steam »**.
+
+### Une image n'apparaît pas dans Steam ?
+
+Quitte Steam complètement (⌘Q), puis relance-le : il ne relit les images qu'à ce moment-là.
 
 ## Ce que l'appli modifie
 

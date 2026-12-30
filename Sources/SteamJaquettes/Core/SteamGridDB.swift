@@ -119,7 +119,7 @@ enum SteamGridDB {
     /// Le nom à chercher : sans les préfixes de tri (« z », « zz »), les ™ ®,
     /// ni les tirets que le Finder impose à la place des deux-points.
     static func searchTerm(_ name: String) -> String {
-        var words = name.filter { !"™®©".contains($0) }.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0 != "-" }
+        var words = name.precomposedStringWithCanonicalMapping.filter { !"™®©".contains($0) }.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0 != "-" }
         while words.count > 1, words[0].count <= 3, words[0].allSatisfy({ $0 == "z" || $0 == "Z" }) { words.removeFirst() }
         return words.joined(separator: " ")
     }

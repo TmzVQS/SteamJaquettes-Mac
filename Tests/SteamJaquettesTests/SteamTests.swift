@@ -99,6 +99,9 @@ final class SteamTests: XCTestCase {
         XCTAssertEqual(SteamGridDB.searchTerm("zz Mon Jeu"), "Mon Jeu")
         XCTAssertEqual(SteamGridDB.searchTerm("Zelda"), "Zelda")
         XCTAssertEqual(SteamGridDB.searchTerm("Saga™ - Le Début "), "Saga Le Début")
+        // « é » écrit en deux signes, comme dans les noms de fichiers.
+        XCTAssertEqual(Array(SteamGridDB.searchTerm("Bore\u{301}al").utf8), Array("Bor\u{E9}al".utf8))
+        XCTAssertEqual(Array(Candidate(URL(fileURLWithPath: "/Jeux/Bore\u{301}al.app")).name.utf8), Array("Bor\u{E9}al".utf8))
         let games = [SteamGridDB.Game(id: 1, name: "Saga II"), .init(id: 2, name: "Saga: Le début")]
         XCTAssertEqual(SteamGridDB.best(games, for: "Saga Le Début")?.id, 2)
         XCTAssertEqual(SteamGridDB.best(games, for: "autre")?.id, 1)

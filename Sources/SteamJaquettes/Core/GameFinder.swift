@@ -8,7 +8,8 @@ struct Candidate: Identifiable, Hashable {
 
     init(_ url: URL) {
         path = url.standardizedFileURL.path
-        name = url.deletingPathExtension().lastPathComponent
+        // Le Finder écrit « é » en deux signes (e + accent) ; Steam et SteamGridDB, en un seul.
+        name = url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping
     }
 }
 
