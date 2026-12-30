@@ -12,6 +12,15 @@ Quand on ajoute soi-même un jeu à Steam, il apparaît sans image, dans une cas
 
 *Les jeux et les images des captures sont inventés.*
 
+## Fonctions
+
+- **Ajouter ses jeux** : l'appli propose ceux trouvés sur le Mac, il n'y a qu'à cocher.
+- **Images automatiques** : couverture, grande couverture, arrière-plan, logo et icône, pour un jeu ou pour tous.
+- **Choix libre** : un clic pour prendre une autre image, ou glisser la sienne.
+- **Aperçu fidèle** : le jeu se voit comme dans Steam avant même de l'ouvrir.
+- **Ranger sa bibliothèque** : lancer, renommer ou retirer un jeu, sans toucher au jeu lui-même.
+- **Sans risque** : la liste des jeux est copiée avant toute modification, et rien n'est écrit tant que Steam est ouvert.
+
 ## 1. Ajoute tes jeux
 
 L'appli propose les jeux trouvés sur ton Mac : coche ceux que tu veux, corrige leur nom si besoin, et c'est fait. Tu peux aussi choisir un dossier de jeux, ou glisser une application dans la fenêtre.
