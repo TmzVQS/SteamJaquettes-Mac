@@ -29,9 +29,17 @@ enum GameFinder {
         urls.flatMap { url in isProgram(url) ? [Candidate(url)] : apps(in: url) }
     }
 
-    static func apps(in folder: URL) -> [Candidate] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
-        return files.filter { $0.pathExtension.lowercased() == "app" }.map(Candidate.init)
+    /// Les applications d'un dossier, et de ses sous-dossiers directs : un jeu
+    /// est souvent rangé dans un dossier à son nom.
+    static func apps(in folder: URL) -> [Candidate] { apps(in: folder, deeper: true) }
+
+    private static func apps(in folder: URL, deeper: Bool) -> [Candidate] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+        return files.flatMap { file -> [Candidate] in
+            if file.pathExtension.lowercased() == "app" { return [Candidate(file)] }
+            guard deeper, (try? file.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return [] }
+            return apps(in: file, deeper: false)
+        }
     }
 
     /// Les jeux trouvés sur ce Mac : tout ce qui est dans les dossiers de

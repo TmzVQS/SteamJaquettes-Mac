@@ -47,11 +47,19 @@ enum SteamGridDB {
 
     private struct Response<T: Decodable>: Decodable { let success: Bool; let data: T? }
 
+    #if DEBUG
+    /// Un faux site, pour les tests.
+    nonisolated(unsafe) static var testProtocol: AnyClass?
+    #endif
+
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 30
-        c.urlCache = URLCache(memoryCapacity: 20 << 20, diskCapacity: 200 << 20)
+        c.urlCache = URLCache(memoryCapacity: 2 << 20, diskCapacity: 200 << 20)
         c.httpAdditionalHeaders = ["User-Agent": "SteamJaquettes"]
+        #if DEBUG
+        if let testProtocol { c.protocolClasses = [testProtocol] }
+        #endif
         return URLSession(configuration: c)
     }()
 
@@ -61,10 +69,16 @@ enum SteamGridDB {
         guard let url = URL(string: base + path) else { throw Failure.notFound }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        let data: Data, response: URLResponse
-        do { (data, response) = try await session.data(for: request) }
-        catch is CancellationError { throw CancellationError() }
-        catch { throw Failure.other("SteamGridDB ne répond pas (\(error.localizedDescription))") }
+        var data = Data(), response = URLResponse(), attempt = 0
+        while true {
+            do { (data, response) = try await session.data(for: request) }
+            catch { try Task.checkCancellation(); throw Failure.other("SteamGridDB ne répond pas (\(error.localizedDescription))") }
+            // Trop de demandes, ou panne passagère : on patiente un peu.
+            guard let http = response as? HTTPURLResponse, http.statusCode == 429 || http.statusCode >= 500, attempt < 2 else { break }
+            attempt += 1
+            let wait = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? Double(2 * attempt)
+            try await Task.sleep(for: .seconds(min(max(wait, 1), 15)))
+        }
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
         case 200: break
         case 401, 403: throw Failure.badKey

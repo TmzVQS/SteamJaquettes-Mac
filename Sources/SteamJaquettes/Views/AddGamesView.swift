@@ -21,7 +21,7 @@ struct AddGamesView: View {
                         Toggle("", isOn: Binding(get: { chosen.contains(item.path) },
                                                  set: { if $0 { chosen.insert(item.path) } else { chosen.remove(item.path) } }))
                             .labelsHidden().accessibilityLabel(item.name)
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)).resizable().frame(width: 32, height: 32)
+                        FileIcon(path: item.path).frame(width: 32, height: 32)
                         VStack(alignment: .leading, spacing: 1) {
                             TextField("Nom", text: $item.name).textFieldStyle(.plain)
                             Text((item.path as NSString).deletingLastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -31,7 +31,7 @@ struct AddGamesView: View {
                 }
             }
             .overlay {
-                if looking { ProgressView("Recherche des jeux…") }
+                if looking, list.isEmpty { ProgressView("Recherche des jeux…") }
                 else if list.isEmpty {
                     ContentUnavailableView("Aucun autre jeu trouvé", systemImage: "gamecontroller",
                                            description: Text("Choisis un jeu, ou le dossier où ils sont rangés."))
@@ -55,7 +55,7 @@ struct AddGamesView: View {
                     library.add(list.filter { chosen.contains($0.path) }, fill: fill)
                     dismiss()
                 }
-                .keyboardShortcut(.defaultAction).disabled(chosen.isEmpty || library.filling != nil)
+                .keyboardShortcut(.defaultAction).disabled(chosen.isEmpty || library.filling != nil || !library.canAdd)
             }
         }
         .padding(20)
@@ -87,5 +87,16 @@ struct AddGamesView: View {
         library.remember(folders: folders)
         merge(panel.urls.filter(GameFinder.isProgram).map(Candidate.init), check: true)
         merge(GameFinder.expand(folders), check: false)
+    }
+}
+
+/// L'icône d'un fichier, lue une seule fois (pas à chaque lettre tapée).
+private struct FileIcon: View {
+    let path: String
+    @State private var icon: NSImage?
+
+    var body: some View {
+        ZStack { if let icon { Image(nsImage: icon).resizable() } }
+            .task(id: path) { icon = NSWorkspace.shared.icon(forFile: path) }
     }
 }

@@ -39,11 +39,7 @@ struct GameView: View {
         Menu {
             Button("Choisir une image sur le Mac…") { importing = true }
             if kind == .icon {
-                Button("Prendre l'icône du jeu") {
-                    if !library.useOwnIcon(game.id), library.notice == nil {
-                        library.notice = .init(text: "Le fichier du jeu est introuvable : son icône ne peut pas être lue.", isError: true)
-                    }
-                }
+                Button("Prendre l'icône du jeu") { library.useOwnIcon(game.id) }
             }
             Divider()
             Button("Retirer l'image actuelle", role: .destructive) { library.removeArt(game.id, kind) }
@@ -63,7 +59,7 @@ private struct Preview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                slot(.cover) { Picture(art[.cover], side: 700, placeholder: "Couverture\nmanquante") }.frame(width: 160)
+                slot(.cover) { Picture(art[.cover], side: 480, placeholder: "Couverture\nmanquante") }.frame(width: 160)
                 ZStack(alignment: .leading) {
                     slot(.hero) { Picture(art[.hero], side: 1900, placeholder: art[.logo] == nil ? "Arrière-plan manquant" : "") }
                     if let logo = art[.logo] {

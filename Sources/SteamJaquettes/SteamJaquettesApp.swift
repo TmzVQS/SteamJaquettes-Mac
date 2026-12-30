@@ -11,6 +11,7 @@ struct SteamJaquettesApp: App {
             RootView()
                 .environment(library)
                 .environment(adding)
+                .onAppear { delegate.library = library }
                 .frame(minWidth: 900, minHeight: 620)
         }
         .defaultSize(width: 1180, height: 800)
@@ -21,7 +22,7 @@ struct SteamJaquettesApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Ajouter des jeux…") { adding.isOpen = true }
                     .keyboardShortcut("n")
-                    .disabled(library.account == nil)
+                    .disabled(!library.canAdd)
             }
         }
         Settings { SettingsView().environment(library) }
@@ -36,6 +37,14 @@ final class AddRequest {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var library: Library?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let library, library.restarting else { return .terminateNow }
+        library.quitAfterRestart = true
+        return .terminateCancel
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Les builds de développement ne se mettent pas à jour.
         #if !DEBUG

@@ -5,8 +5,8 @@ import Darwin
 enum SteamProcess {
     #if DEBUG
     /// Pendant un essai sur une copie, le vrai Steam est ignoré.
-    private static let isolated = ProcessInfo.processInfo.environment["JAQUETTES_STEAM"] != nil
-    private static let pretendRunning = ProcessInfo.processInfo.environment["JAQUETTES_OUVERT"] != nil
+    private static var isolated: Bool { ProcessInfo.processInfo.environment["JAQUETTES_STEAM"] != nil }
+    private static var pretendRunning: Bool { ProcessInfo.processInfo.environment["JAQUETTES_OUVERT"] != nil }
     #endif
 
     private static func pids() -> [pid_t] {
@@ -17,6 +17,15 @@ enum SteamProcess {
             pid > 0 && proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0
                 && String(cString: buffer).hasSuffix("/steam_osx")
         }
+    }
+
+    /// Presque gratuit, mais peut se tromper au moment où Steam s'ouvre ou se
+    /// ferme : `isRunning` fait foi avant d'écrire.
+    static var seemsRunning: Bool {
+        #if DEBUG
+        if isolated { return pretendRunning }
+        #endif
+        return !NSRunningApplication.runningApplications(withBundleIdentifier: "com.valvesoftware.steam").isEmpty
     }
 
     static var isRunning: Bool {

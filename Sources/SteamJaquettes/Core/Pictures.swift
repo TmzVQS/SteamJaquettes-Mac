@@ -9,9 +9,8 @@ enum Pictures {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), let type = CGImageSourceGetType(source) as String? else { return nil }
         if type == UTType.png.identifier { return (data, "png") }
         if type == UTType.jpeg.identifier, !pngOnly { return (data, "jpg") }
-        // Un .ico contient plusieurs tailles : la plus grande.
-        let images = (0..<CGImageSourceGetCount(source)).compactMap { CGImageSourceCreateImageAtIndex(source, $0, nil) }
-        guard let image = images.max(by: { $0.width < $1.width }), let png = png(image) else { return nil }
+        // Redessinée dans le bon sens : une photo peut être enregistrée tournée.
+        guard let image = render(source, max: 4096), let png = png(image) else { return nil }
         return (png, "png")
     }
 
@@ -29,21 +28,28 @@ enum Pictures {
         return NSWorkspace.shared.icon(forFile: path).cgImage(forProposedRect: &rect, context: nil, hints: nil).flatMap(png)
     }
 
-    static func thumbnail(_ source: CGImageSource, max side: Int) -> NSImage? {
-        let options: [CFString: Any] = [
+    /// L'image à l'endroit, réduite si besoin. Un .ico contient plusieurs
+    /// tailles : la plus grande est prise.
+    static func render(_ source: CGImageSource, max side: Int) -> CGImage? {
+        func width(_ i: Int) -> Int {
+            (CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any])?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        }
+        let count = CGImageSourceGetCount(source)
+        let index = CGImageSourceGetType(source) as String? == UTType.ico.identifier ? (0..<count).max { width($0) < width($1) } ?? 0 : 0
+        return CGImageSourceCreateThumbnailAtIndex(source, index, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: side,
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { NSImage(cgImage: $0, size: .zero) }
+        ] as CFDictionary)
     }
 
     // MARK: - Chargement
 
     private static let cache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
-        c.countLimit = 600
+        // En octets : un grand arrière-plan pèse cent fois une vignette.
+        c.totalCostLimit = 40 << 20
         return c
     }()
 
@@ -53,14 +59,14 @@ enum Pictures {
 
     static func cached(_ key: String) -> NSImage? { cache.object(forKey: key as NSString) }
 
-    static func load(_ url: URL, max side: Int, key: String) async -> NSImage? {
+    /// Hors du fil principal, et abandonné si la vue disparaît.
+    nonisolated static func load(_ url: URL, max side: Int, key: String) async -> NSImage? {
         if let hit = cached(key) { return hit }
-        let image = await Task.detached(priority: .userInitiated) { () -> NSImage? in
-            let data = url.isFileURL ? try? Data(contentsOf: url) : try? await SteamGridDB.download(url)
-            guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return thumbnail(source, max: side)
-        }.value
-        if let image { cache.setObject(image, forKey: key as NSString) }
+        let data = url.isFileURL ? try? Data(contentsOf: url) : try? await SteamGridDB.download(url)
+        guard !Task.isCancelled, let data, let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let picture = render(source, max: side) else { return nil }
+        let image = NSImage(cgImage: picture, size: .zero)
+        cache.setObject(image, forKey: key as NSString, cost: picture.bytesPerRow * picture.height)
         return image
     }
 }

@@ -2,7 +2,7 @@ import AppKit
 import Observation
 
 /// Les réglages, dans `~/Library/Application Support/SteamJaquettes/config.json`.
-struct Config: Codable {
+struct Config: Codable, Equatable {
     struct Match: Codable, Hashable { var id: Int; var name: String }
     var apiKey = ""
     var account = ""
@@ -12,21 +12,59 @@ struct Config: Codable {
     var pending: [String: [ShortcutChange]] = [:]
     var gameFolders: [String] = []
 
-    private static let file: URL = {
+    init() {}
+
+    /// Un réglage absent ou illisible ne fait pas perdre les autres (la clé, surtout).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T { (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback }
+        apiKey = value(.apiKey, "")
+        account = value(.account, "")
+        matches = value(.matches, [:])
+        pending = value(.pending, [:])
+        gameFolders = value(.gameFolders, [])
+    }
+
+    /// Ajoute des modifications en attente, sans garder celles qu'elles rendent inutiles.
+    mutating func queue(_ changes: [ShortcutChange], for account: String) {
+        var list = pending[account] ?? []
+        for change in changes {
+            switch change {
+            case .icon(let id, _): list.removeAll { if case .icon(id, _) = $0 { true } else { false } }
+            case .rename(let id, _): list.removeAll { if case .rename(id, _) = $0 { true } else { false } }
+            case .remove(let id):
+                let neverWritten = list.contains { if case .add(id, _, _) = $0 { true } else { false } }
+                list.removeAll { $0.appid == id }
+                if neverWritten { continue }
+            case .add: break
+            }
+            list.append(change)
+        }
+        pending[account] = list.isEmpty ? nil : list
+    }
+
+    static var file: URL {
         #if DEBUG
         if let test = ProcessInfo.processInfo.environment["JAQUETTES_CONFIG"] { return URL(fileURLWithPath: test) }
         #endif
         return URL.applicationSupportDirectory.appendingPathComponent("SteamJaquettes/config.json")
-    }()
+    }
 
     static func load() -> Config {
-        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Config.self, from: $0) } ?? Config()
+        guard let data = try? Data(contentsOf: file) else { return Config() }
+        if let config = try? JSONDecoder().decode(Config.self, from: data) { return config }
+        // Fichier abîmé : mis de côté au lieu d'être écrasé.
+        let aside = file.appendingPathExtension("illisible")
+        try? FileManager.default.removeItem(at: aside)
+        try? FileManager.default.moveItem(at: file, to: aside)
+        return Config()
     }
 
     func save() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try FileManager.default.createDirectory(at: Self.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let folder = Self.file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try encoder.encode(self).write(to: Self.file, options: .atomic)
         // La clé est personnelle : lisible par ce compte Mac seulement.
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.file.path)
@@ -66,8 +104,13 @@ final class Library {
         Task { [weak self] in
             while let self {
                 self.poll()
-                try? await Task.sleep(for: .seconds(2))
+                // En arrière-plan, rien ne presse.
+                try? await Task.sleep(for: .seconds(NSApp?.isActive == true ? 2 : 6))
             }
+        }
+        // Une image a pu être changée dans Steam ou dans le Finder entre-temps.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll(); self?.refreshArt() }
         }
     }
 
@@ -78,8 +121,12 @@ final class Library {
     var hasKey: Bool { !config.apiKey.isEmpty }
     var pending: [ShortcutChange] { account.flatMap { config.pending[$0.id] } ?? [] }
 
+    /// Pas pendant un enregistrement : il est destiné au compte affiché.
+    var canSwitchAccount: Bool { filling == nil && !restarting && saving.isEmpty }
+    var canAdd: Bool { account != nil && loadError == nil && !restarting }
+
     func use(account id: String) {
-        guard filling == nil, !restarting else { return }
+        guard canSwitchAccount else { return }
         config.account = id
         save()
         reload()
@@ -105,18 +152,26 @@ final class Library {
         if selected == nil { selection = games.first?.id }
     }
 
+    private func artFiles(_ game: Shortcut) -> [ArtKind: Art] {
+        guard let account else { return [:] }
+        return Dictionary(uniqueKeysWithValues: ArtKind.allCases.compactMap { k in
+            Steam.artFile(account, game, k).map { (k, Art(url: $0, date: Pictures.date($0))) }
+        })
+    }
+
     private func refreshArt() {
-        guard let account else { art = [:]; return }
-        art = Dictionary(games.map { game in
-            (game.id, Dictionary(uniqueKeysWithValues: ArtKind.allCases.compactMap { k in Steam.artFile(account, game, k).map { (k, Art(url: $0, date: Pictures.date($0))) } }))
-        }, uniquingKeysWith: { a, _ in a })
+        let new = Dictionary(games.map { ($0.id, artFiles($0)) }, uniquingKeysWith: { a, _ in a })
+        if new != art { art = new }
     }
 
     func missing(_ id: UInt32) -> [ArtKind] { ArtKind.allCases.filter { art[id]?[$0] == nil } }
 
     private func poll() {
         guard !restarting else { return }
-        let running = SteamProcess.isRunning
+        // La recherche précise passe en revue tous les processus : seulement
+        // quand Steam semble fermé alors qu'il ne l'était pas, ou qu'on l'attend.
+        var running = SteamProcess.seemsRunning
+        if !running, steamRunning || hasPending { running = SteamProcess.isRunning }
         if running != steamRunning { steamRunning = running }
         if accounts.isEmpty {
             accounts = Steam.accounts()
@@ -125,7 +180,7 @@ final class Library {
         if !running {
             // Steam relira tout à son prochain démarrage.
             if needsRestart { needsRestart = false }
-            if !pending.isEmpty, loadError == nil { writePending() }
+            writePending()
         }
         if fileDate != stamp { reload() }
     }
@@ -135,30 +190,41 @@ final class Library {
     @ObservationIgnored private var lastWriteError: String?
 
     private func change(_ changes: [ShortcutChange]) {
-        guard let account else { return }
-        config.pending[account.id, default: []] += changes
+        guard let account, !changes.isEmpty else { return }
+        config.queue(changes, for: account.id)
         save()
-        steamRunning = SteamProcess.isRunning
         writePending()
         reload()
     }
 
-    /// Écrit ce qui attend, si Steam est fermé.
+    /// Écrit ce qui attend, pour tous les comptes, si Steam est fermé. Pendant
+    /// un remplissage, tout est écrit d'un coup à la fin.
     private func writePending() {
-        guard let account, !pending.isEmpty, !SteamProcess.isRunning else { return }
-        do {
-            try Steam.write(pending, to: account)
-            config.pending[account.id] = nil
-            lastWriteError = nil
-            save()
-            reload()
-        } catch {
-            // poll() réessaie toutes les 2 secondes : ne le dire qu'une fois.
+        guard hasPending, filling == nil else { return }
+        steamRunning = SteamProcess.isRunning
+        guard !steamRunning else { return }
+        do { try flush() } catch {
+            // poll() réessaie : ne le dire qu'une fois.
             if lastWriteError != error.localizedDescription {
                 lastWriteError = error.localizedDescription
                 notice = .init(text: error.localizedDescription, isError: true)
             }
         }
+    }
+
+    /// Des modifications à écrire, sans celles d'un compte qui n'existe plus.
+    private var hasPending: Bool { accounts.contains { config.pending[$0.id] != nil } }
+
+    /// Un compte dont la liste est illisible n'empêche pas d'écrire les autres.
+    private func flush() throws {
+        var failure: Error?, written = false
+        for a in accounts {
+            guard let changes = config.pending[a.id] else { continue }
+            do { try Steam.write(changes, to: a); config.pending[a.id] = nil; written = true } catch { failure = error }
+        }
+        if written { save(); reload() }
+        if let failure { throw failure }
+        lastWriteError = nil
     }
 
     func suggestions() async -> [Candidate] {
@@ -189,8 +255,8 @@ final class Library {
         selection = changes.first?.appid
         if fill, hasKey { self.fill(only: Set(changes.map(\.appid))) }
         else {
-            // Sans clé SteamGridDB, le jeu a au moins son icône.
-            for c in changes { useOwnIcon(c.appid) }
+            // Sans recherche d'images, le jeu a au moins son icône.
+            Task { for c in changes { await saveOwnIcon(c.appid) } }
         }
     }
 
@@ -205,6 +271,7 @@ final class Library {
         guard let account else { return }
         for kind in ArtKind.allCases { Steam.removeArt(account, id, kind) }
         config.matches["\(account.id):\(id)"] = nil
+        if steamRunning { needsRestart = true }
         change([.remove(appid: id)])
     }
 
@@ -216,45 +283,66 @@ final class Library {
 
     // MARK: - Images
 
-    private func didSave(_ url: URL, _ id: UInt32, _ kind: ArtKind) {
-        if kind == .icon { change([.icon(appid: id, path: url.path)]) }
-        if SteamProcess.isRunning { needsRestart = true }
-        refreshArt()
+    /// Enregistre une image hors du fil principal (une conversion peut être longue).
+    private func store(_ data: Data, account: SteamAccount, id: UInt32, kind: ArtKind) async throws {
+        guard games.contains(where: { $0.id == id }) else { return }
+        let url = try await Task.detached(priority: .userInitiated) { try Steam.saveArt(account, id, kind, data) }.value
+        // Le jeu a pu être retiré entre-temps.
+        guard let i = games.firstIndex(where: { $0.id == id }) else { return Steam.removeArt(account, id, kind) }
+        if SteamProcess.seemsRunning { needsRestart = true }
+        if kind == .icon, games[i].icon != url.path {
+            games[i].icon = url.path
+            config.queue([.icon(appid: id, path: url.path)], for: account.id)
+            save()
+            writePending()
+        }
+        if let game = games.first(where: { $0.id == id }) { art[id] = artFiles(game) }
     }
 
-    private func store(_ data: Data, account: SteamAccount, id: UInt32, kind: ArtKind) throws {
-        didSave(try Steam.saveArt(account, id, kind, data), id, kind)
-    }
-
-    func apply(_ picture: SteamGridDB.Picture, to id: UInt32, _ kind: ArtKind) {
+    /// Lance un enregistrement, un seul à la fois par image.
+    private func saving(_ id: UInt32, _ kind: ArtKind, _ data: @escaping () async throws -> Data) {
         guard let account, saving.insert(Job(appid: id, kind: kind)).inserted else { return }
         Task {
             defer { saving.remove(Job(appid: id, kind: kind)) }
-            do { try store(try await SteamGridDB.download(picture.url), account: account, id: id, kind: kind) }
+            do { try await store(try await data(), account: account, id: id, kind: kind) }
             catch { notice = .init(text: error.localizedDescription, isError: true) }
         }
     }
 
+    func apply(_ picture: SteamGridDB.Picture, to id: UInt32, _ kind: ArtKind) {
+        saving(id, kind) { try await SteamGridDB.download(picture.url) }
+    }
+
     /// Une image choisie sur le Mac.
     func apply(file: URL, to id: UInt32, _ kind: ArtKind) {
-        guard let account else { return }
-        do { try store(try Data(contentsOf: file), account: account, id: id, kind: kind) }
-        catch { notice = .init(text: error.localizedDescription, isError: true) }
+        // Lue tout de suite : l'accès au fichier choisi peut être temporaire.
+        do {
+            let data = try Data(contentsOf: file)
+            saving(id, kind) { data }
+        } catch { notice = .init(text: error.localizedDescription, isError: true) }
+    }
+
+    func useOwnIcon(_ id: UInt32) {
+        guard let path = games.first(where: { $0.id == id })?.path else { return }
+        guard let data = Pictures.fileIcon(path) else {
+            notice = .init(text: "Le fichier du jeu est introuvable : son icône ne peut pas être lue.", isError: true)
+            return
+        }
+        saving(id, .icon) { data }
     }
 
     /// L'icône du jeu lui-même, telle que le Finder la montre.
     @discardableResult
-    func useOwnIcon(_ id: UInt32) -> Bool {
-        guard let account, let game = games.first(where: { $0.id == id }), let data = Pictures.fileIcon(game.path) else { return false }
-        do { try store(data, account: account, id: id, kind: .icon); return true }
-        catch { notice = .init(text: error.localizedDescription, isError: true); return false }
+    private func saveOwnIcon(_ id: UInt32) async -> Bool {
+        guard let account, let path = games.first(where: { $0.id == id })?.path, let data = Pictures.fileIcon(path) else { return false }
+        return (try? await store(data, account: account, id: id, kind: .icon)) != nil
     }
 
     func removeArt(_ id: UInt32, _ kind: ArtKind) {
         guard let account else { return }
         Steam.removeArt(account, id, kind)
         if kind == .icon { change([.icon(appid: id, path: "")]) }
-        if SteamProcess.isRunning { needsRestart = true }
+        if SteamProcess.seemsRunning { needsRestart = true }
         refreshArt()
     }
 
@@ -285,8 +373,9 @@ final class Library {
         filling = Progress(done: 0, total: targets.count, name: targets[0].name)
         fillTask = Task {
             var added = 0, problems: [String] = []
-            games: for (i, game) in targets.enumerated() {
+            for (i, game) in targets.enumerated() {
                 if Task.isCancelled { break }
+                guard games.contains(where: { $0.id == game.id }) else { continue }
                 filling = Progress(done: i, total: targets.count, name: game.name)
                 do {
                     var id = match(game.id)?.id
@@ -298,11 +387,27 @@ final class Library {
                         } else { problems.append("\(game.name) : introuvable sur SteamGridDB, essaie un autre nom") }
                     }
                     if let id {
-                        for kind in missing(game.id) {
-                            if Task.isCancelled { break games }
-                            guard let best = try await SteamGridDB.pictures(game: id, kind: kind, key: config.apiKey).first else { continue }
-                            try store(try await SteamGridDB.download(best.url), account: account, id: game.id, kind: kind)
-                            added += 1
+                        // Les images d'un jeu sont cherchées en même temps.
+                        let key = config.apiKey, kinds = missing(game.id)
+                        try await withThrowingTaskGroup(of: (ArtKind, Data)?.self) { group in
+                            for kind in kinds {
+                                group.addTask {
+                                    guard let best = try await SteamGridDB.pictures(game: id, kind: kind, key: key).first else { return nil }
+                                    return (kind, try await SteamGridDB.download(best.url))
+                                }
+                            }
+                            // Une image en échec n'empêche pas d'enregistrer les autres.
+                            var failure: Error?
+                            while let result = await group.nextResult() {
+                                do {
+                                    guard let (kind, data) = try result.get(), !Task.isCancelled else { continue }
+                                    // Choisie à la main pendant la recherche : on n'y touche pas.
+                                    guard missing(game.id).contains(kind), !saving.contains(Job(appid: game.id, kind: kind)) else { continue }
+                                    try await store(data, account: account, id: game.id, kind: kind)
+                                    added += 1
+                                } catch { failure = failure ?? error }
+                            }
+                            if let failure { throw failure }
                         }
                     }
                 } catch {
@@ -311,10 +416,11 @@ final class Library {
                     if error as? SteamGridDB.Failure == .badKey { break }
                 }
                 // À défaut, l'icône du jeu lui-même.
-                if missing(game.id).contains(.icon), useOwnIcon(game.id) { added += 1 }
+                if missing(game.id).contains(.icon), await saveOwnIcon(game.id) { added += 1 }
             }
             let stopped = Task.isCancelled
             filling = nil
+            writePending()
             let count = switch added { case 0: "Aucune image ajoutée."; case 1: "1 image ajoutée."; default: "\(added) images ajoutées." }
             notice = .init(text: ([(stopped ? "Arrêté. " : "") + count] + problems).joined(separator: "\n"), isError: !problems.isEmpty)
         }
@@ -324,21 +430,27 @@ final class Library {
 
     // MARK: - Redémarrer Steam
 
+    /// Quitter l'appli pendant le redémarrage laisserait Steam fermé : elle
+    /// attend la fin, puis se ferme.
+    @ObservationIgnored var quitAfterRestart = false
+
     func restartSteam() {
-        guard !restarting, let account else { return }
+        guard !restarting, filling == nil else { return }
         restarting = true
         Task {
-            defer { restarting = false; steamRunning = SteamProcess.isRunning; reload() }
             do {
                 try await SteamProcess.quit()
                 // Même si l'écriture échoue, Steam est rouvert.
-                let result = Result { try Steam.write(pending, to: account) }
-                if case .success = result { config.pending[account.id] = nil; save() }
+                let result = Result { try flush() }
                 needsRestart = false
                 try await SteamProcess.open()
                 try result.get()
                 notice = .init(text: "Steam redémarre avec tes changements.", isError: false)
             } catch { notice = .init(text: error.localizedDescription, isError: true) }
+            restarting = false
+            steamRunning = SteamProcess.isRunning
+            reload()
+            if quitAfterRestart { NSApp.terminate(nil) }
         }
     }
 }

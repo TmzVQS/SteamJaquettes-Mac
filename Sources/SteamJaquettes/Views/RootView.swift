@@ -45,8 +45,14 @@ struct RootView: View {
         .toolbar { toolbar }
         .dropDestination(for: URL.self) { urls, _ in
             let found = GameFinder.expand(urls)
-            guard !found.isEmpty, library.account != nil else { return false }
-            adding.dropped = found
+            guard !found.isEmpty, library.canAdd else { return false }
+            let known = Set(library.games.map(\.path))
+            let new = found.filter { !known.contains($0.path) }
+            guard !new.isEmpty else {
+                library.notice = .init(text: found.count == 1 ? "« \(found[0].name) » est déjà dans Steam." : "Ces jeux sont déjà dans Steam.", isError: false)
+                return true
+            }
+            adding.dropped = new
             adding.isOpen = true
             return true
         } isTargeted: { dropTarget = $0 }
@@ -68,7 +74,7 @@ struct RootView: View {
                 Picker("Compte Steam", selection: Binding(get: { library.account?.id ?? "" }, set: { library.use(account: $0) })) {
                     ForEach(library.accounts) { Text($0.name).tag($0.id) }
                 }
-                .disabled(library.filling != nil || library.restarting)
+                .disabled(!library.canSwitchAccount)
             }
         }
         ToolbarItem {
@@ -79,7 +85,7 @@ struct RootView: View {
         ToolbarItem(placement: .primaryAction) {
             Button { adding.isOpen = true } label: { Label("Ajouter des jeux", systemImage: "plus") }
                 .help("Ajouter des jeux à Steam")
-                .disabled(library.account == nil)
+                .disabled(!library.canAdd)
         }
     }
 

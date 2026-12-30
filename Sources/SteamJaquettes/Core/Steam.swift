@@ -56,7 +56,12 @@ struct Shortcut: Identifiable, Hashable {
     var id: UInt32 { appid }
 
     /// Steam écrit le chemin entre guillemets, comme sur une ligne de commande.
-    var path: String { exe.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) }
+    /// Des options peuvent suivre le guillemet fermant.
+    var path: String {
+        let text = exe.trimmingCharacters(in: .whitespaces)
+        guard text.hasPrefix("\"") else { return text }
+        return String(text.dropFirst().prefix { $0 != "\"" })
+    }
     var fileExists: Bool { FileManager.default.fileExists(atPath: path) }
     var launchURL: URL { URL(string: "steam://rungameid/\(UInt64(appid) << 32 | 0x0200_0000)")! }
 }
@@ -83,13 +88,13 @@ enum Steam {
         init(_ text: String) { errorDescription = text }
     }
 
-    static let root: URL = {
+    static var root: URL {
         #if DEBUG
         // Essais sur une copie, jamais sur le vrai Steam.
         if let test = ProcessInfo.processInfo.environment["JAQUETTES_STEAM"] { return URL(fileURLWithPath: test) }
         #endif
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Steam")
-    }()
+    }
 
     // MARK: - Comptes
 
@@ -167,7 +172,9 @@ enum Steam {
     static func games(_ account: SteamAccount, changes: [ShortcutChange] = []) throws -> [Shortcut] {
         var root = try load(account).root
         apply(changes, to: &root)
+        var seen = Set<UInt32>()
         return (root["shortcuts"]?.entries ?? []).compactMap { shortcut($0.value) }
+            .filter { seen.insert($0.appid).inserted }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
