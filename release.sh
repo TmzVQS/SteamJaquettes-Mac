@@ -21,7 +21,7 @@ NAME="Steam Jaquettes"              # nom affiché
 REPO="TmzVQS/SteamJaquettes-Mac"
 APP="dist/Steam Jaquettes.app"
 ASSET="SteamJaquettes"              # préfixe du zip
-BUILD="./install.sh"                # compile et installe dans /Applications
+BUILD="${BUILD:-./install.sh}"                # compile et installe dans /Applications (BUILD=./build.sh : sans installer)
 # ─────────────────────────────────────────────────────────────────────────────
 
 VERSION="${1:-}"
