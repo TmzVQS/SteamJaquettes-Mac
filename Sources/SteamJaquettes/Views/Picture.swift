@@ -1,0 +1,46 @@
+import SwiftUI
+
+/// Une image du disque ou de SteamGridDB, chargée en arrière-plan et réduite.
+struct Picture: View {
+    let url: URL?
+    let date: Date?
+    let side: Int
+    let fills: Bool
+    let placeholder: String
+    @State private var image: NSImage?
+    @State private var failed = false
+
+    init(url: URL?, side: Int = 480, fills: Bool = true, placeholder: String = "") {
+        self.url = url; date = nil; self.side = side; self.fills = fills; self.placeholder = placeholder
+    }
+
+    init(_ art: Library.Art?, side: Int, fills: Bool = true, placeholder: String = "") {
+        url = art?.url; date = art?.date; self.side = side; self.fills = fills; self.placeholder = placeholder
+    }
+
+    var body: some View {
+        // Avec la date : une image remplacée sous le même nom est relue.
+        let key = url.map { "\(side) \(date?.timeIntervalSince1970 ?? 0) \($0.absoluteString)" } ?? ""
+        ZStack {
+            if let image, url != nil {
+                if fills {
+                    Color.clear.overlay { Image(nsImage: image).resizable().scaledToFill() }.clipped()
+                } else {
+                    Image(nsImage: image).resizable().scaledToFit()
+                }
+            } else {
+                Rectangle().fill(.quaternary.opacity(0.5))
+                if url == nil { Text(placeholder).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(4) }
+                else if failed { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
+            }
+        }
+        .task(id: key) {
+            failed = false
+            guard let url else { image = nil; return }
+            let loaded = await Pictures.load(url, max: side, key: key)
+            guard !Task.isCancelled else { return }
+            image = loaded
+            failed = loaded == nil
+        }
+    }
+}
